@@ -1,0 +1,52 @@
+name: Manual ARM64 APK verification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/msa-runtime-v13
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+          cache-disabled: true
+      - name: Build
+        run: |
+          git rev-parse HEAD
+          sdkmanager 'platforms;android-34' 'build-tools;35.0.0'
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify APK
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          test -s "$apk"
+          "$bt/apksigner" verify --verbose --print-certs "$apk"
+          "$bt/zipalign" -c -P 16 -v 4 "$apk"
+          unzip -t "$apk"
+          unzip -Z1 "$apk" > entries.txt
+          grep -Fx 'lib/arm64-v8a/libr2.so' entries.txt
+          grep -Fx 'assets/msa_re_studio_v51.html' entries.txt
+          grep -Fx 'classes.dex' entries.txt
+          unzip -p "$apk" lib/arm64-v8a/libr2.so > "${RUNNER_TEMP}/libr2.so"
+          readelf -hW "${RUNNER_TEMP}/libr2.so" > "$apk.elf.txt"
+          readelf -lW "${RUNNER_TEMP}/libr2.so" >> "$apk.elf.txt"
+          grep -Eq 'Machine:.*AArch64' "$apk.elf.txt"
+          sha256sum "${RUNNER_TEMP}/libr2.so" >> "$apk.elf.txt"
+          sha256sum "$apk" > "$apk.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r2-mobile-arm64-debug
+          path: app/build/outputs/apk/debug/app-debug.apk*
+          if-no-files-found: error
+          retention-days: 3
