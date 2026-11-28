@@ -49,7 +49,7 @@ class StudioActivity : ComponentActivity() {
                                 val s = AndroidPerformanceProbe(applicationContext).sample(true)
                                 JSONObject().put("availableMiB",s.availableMiB).put("battery",s.battery ?: JSONObject.NULL).put("mode",PerformancePolicy.decide(s).mode)
                             }
-                            "native.capabilities", "artifact.inspect", "model.inspect", "codec.base64", "vector.compare", "auto.plan", "icon.generate", "toolchain.inspect", "metadata.inspect" -> {
+                            "native.capabilities", "artifact.inspect", "model.inspect", "codec.base64", "vector.compare", "auto.plan", "icon.generate", "toolchain.inspect", "metadata.inspect", "reverse.inspect" -> {
                                 require(!request.has("query"))
                                 val args = if (request.has("arguments")) request.getJSONObject("arguments") else JSONObject()
                                 val values = args.keys().asSequence().associateWith { args.get(it) as? String ?: error("Invalid argument") }
