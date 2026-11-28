@@ -35,7 +35,8 @@ class StudioActivity : ComponentActivity() {
                         require(Regex("[A-Za-z0-9_-]{1,80}").matches(id))
                         val data: Any = when(request.get("tool") as? String ?: error("Invalid tool")) {
                             "memory.search" -> MemoryStore(applicationContext).use { store ->
-                                JSONArray().apply { store.search(request.getString("query")).forEach { n ->
+                                require(!request.has("arguments"))
+                                JSONArray().apply { store.search(request.get("query") as? String ?: error("Invalid query")).forEach { n ->
                                     put(JSONObject().put("id",n.id).put("title",n.title).put("note",n.note).put("revision",n.revision).put("evidence",n.evidence).put("created",n.created))
                                 } }
                             }
@@ -44,6 +45,7 @@ class StudioActivity : ComponentActivity() {
                                 JSONObject().put("activity","StudioActivity").put("scope","own-app").put("queued",memoryWorker.queue.size).put("activeWorkers",memoryWorker.activeCount)
                             }
                             "device.telemetry" -> {
+                                require(!request.has("query") && (!request.has("arguments") || request.getJSONObject("arguments").length() == 0))
                                 val s = AndroidPerformanceProbe(applicationContext).sample(true)
                                 JSONObject().put("availableMiB",s.availableMiB).put("battery",s.battery ?: JSONObject.NULL).put("mode",PerformancePolicy.decide(s).mode)
                             }
@@ -172,7 +174,7 @@ class StudioActivity : ComponentActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 1901) {
             val uris = if (resultCode == Activity.RESULT_OK) {
-                data?.clipData?.let { clip -> Array(clip.itemCount) { clip.getItemAt(it).uri } }
+                data?.clipData?.let { clip -> Array(minOf(clip.itemCount, 200)) { clip.getItemAt(it).uri } }
                     ?: data?.data?.let { arrayOf(it) }
             } else null
             chooser?.onReceiveValue(uris?.filter { it.scheme == "content" }?.take(200)?.toTypedArray()?.takeIf { it.isNotEmpty() })
