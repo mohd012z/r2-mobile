@@ -51,6 +51,7 @@ class StudioActivity : ComponentActivity() {
         visible = false
         statusGeneration++
         statusTask?.cancel(true)
+        statusTask = null
         super.onStop()
     }
     private var chooser: ValueCallback<Array<Uri>>? = null
@@ -70,9 +71,10 @@ class StudioActivity : ComponentActivity() {
         web = WebView(this)
         web.settings.apply {
             javaScriptEnabled = true
+            // Permit user-selected content URIs from the Storage Access Framework.
             domStorageEnabled = false
             allowFileAccess = false
-            allowContentAccess = false
+            allowContentAccess = true
             javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(false)
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
