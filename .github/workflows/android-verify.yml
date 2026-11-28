@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -100,7 +100,12 @@ jobs:
           set -euo pipefail
           bash scripts/tests/ndk-api-probe.sh 2>&1 | tee "$RUNNER_TEMP/ndk-api-probe.log"
       - name: Install native build tools
-        run: pip install meson==1.5.2 ninja==1.11.1.1
+        run: python3 -m pip install meson==1.12.1 ninja==1.13.2
+      - name: Verify native tool versions
+        run: |
+          set -euo pipefail
+          test "$(meson --version)" = 1.12.1
+          test "$(ninja --version)" = 1.13.2
       - name: Build ARM64 Radare
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
