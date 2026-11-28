@@ -27,6 +27,7 @@ echo "radare2 commit: $(git -C "$SRC" rev-parse HEAD)"
 # the x86 build host, so build a host-native sdb from the same sources.
 SDB="$WORK/sdb"
 echo "sdb commit: $(git -C "$SDB" rev-parse HEAD)"
+printf "radare2=%s\nsdb=%s\n" "$(git -C "$SRC" rev-parse HEAD)" "$(git -C "$SDB" rev-parse HEAD)" > "$WORK/native-revisions.txt"
 SDB_SRCS="$(sed -n '/^libsdb_sources = \[/,/^]/p' "$SDB/meson.build" | grep -o "'src/[^']*'" | tr -d "'" | tr '\n' ' ')"
 (cd "$SDB" && cc -O2 -DHAVE_CONFIG=0 -I include -o "$WORK/bin/sdb-host" src/entry.c $SDB_SRCS -lpthread -lm)
 
@@ -50,8 +51,8 @@ cpu = 'aarch64'
 endian = 'little'
 
 [built-in options]
-c_link_args = ['-Wl,-z,max-page-size=16384']
-cpp_link_args = ['-Wl,-z,max-page-size=16384']
+c_link_args = ['-Wl,-z,max-page-size=16384', '-Wl,-z,common-page-size=16384']
+cpp_link_args = ['-Wl,-z,max-page-size=16384', '-Wl,-z,common-page-size=16384']
 
 [properties]
 needs_exe_wrapper = true
