@@ -39,16 +39,26 @@ jobs:
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           test -n "$sdk" && test -d "$sdk"
           manager="$(command -v sdkmanager || true)"
-          if [ -z "$manager" ]; then
-            manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [ -z "$manager" ] || [ ! -x "$manager" ]; then
+            for candidate in "$sdk"/cmdline-tools/latest/bin/sdkmanager "$sdk"/cmdline-tools/*/bin/sdkmanager; do
+              if [ -x "$candidate" ]; then manager="$candidate"; break; fi
+            done
           fi
           test -x "$manager"
           echo "$(dirname "$manager")" >> "$GITHUB_PATH"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
           "$manager" --version
-          "$manager" --sdk_root="$sdk" --licenses < <(yes)
-          "$manager" --sdk_root="$sdk" --install 'platform-tools' 'platforms;android-34' 'build-tools;35.0.0'
+          missing=()
+          test -x "$sdk/platform-tools/adb" || missing+=('platform-tools')
+          test -f "$sdk/platforms/android-34/android.jar" || missing+=('platforms;android-34')
+          if [ ! -x "$sdk/build-tools/35.0.0/apksigner" ] || [ ! -x "$sdk/build-tools/35.0.0/zipalign" ]; then missing+=('build-tools;35.0.0'); fi
+          if (( ${#missing[@]} )); then
+            "$manager" --sdk_root="$sdk" --licenses < <(yes)
+            "$manager" --sdk_root="$sdk" --install "${missing[@]}"
+          else
+            echo "Required SDK packages already installed"
+          fi
           test -f "$sdk/platforms/android-34/android.jar"
           test -x "$sdk/build-tools/35.0.0/apksigner"
           test -x "$sdk/build-tools/35.0.0/zipalign"
@@ -62,6 +72,11 @@ jobs:
           java -version
           gradle --version
           sdkmanager --version
+      - name: Application regression gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon :app:testDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/application-gate.log"
       - name: Install Android NDK
         id: ndk
         uses: nttld/setup-ndk@v1
@@ -69,7 +84,7 @@ jobs:
           ndk-version: r26d
           add-to-path: false
       - name: Install native build tools
-        run: pip install meson ninja
+        run: pip install meson==1.5.2 ninja==1.11.1.1
       - name: Build ARM64 Radare
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
@@ -77,7 +92,7 @@ jobs:
       - name: Build
         run: |
           git rev-parse HEAD
-          gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+          gradle --no-daemon :app:assembleDebug
       - name: Verify APK
         run: |
           set -euo pipefail
@@ -104,9 +119,23 @@ jobs:
           PY
           sha256sum "${RUNNER_TEMP}/libr2.so" >> "$apk.elf.txt"
           sha256sum "$apk" > "$apk.sha256"
+          git rev-parse HEAD > "$apk.source-sha.txt"
+          printf "%s\n" "$GITHUB_WORKFLOW_SHA" > "$apk.workflow-sha.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: r2-mobile-arm64-debug
           path: app/build/outputs/apk/debug/app-debug.apk*
           if-no-files-found: error
+          retention-days: 3
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-failure-diagnostics
+          path: |
+            ${{ runner.temp }}/application-gate.log
+            app/build/reports/tests/
+            app/build/test-results/
+            build-r2/build/meson-logs/
+          if-no-files-found: warn
           retention-days: 3
