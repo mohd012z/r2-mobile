@@ -2,6 +2,9 @@ name: Manual ARM64 APK verification (SDK repaired)
 run-name: ARM64 SDK repaired - ${{ github.ref_name }} - ${{ github.sha }}
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/msa-runtime-v13
 permissions:
   contents: read
 jobs:

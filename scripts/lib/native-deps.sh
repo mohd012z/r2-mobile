@@ -43,7 +43,7 @@ nd_read_lock() {
 # Ensures DIR is a pristine checkout of exactly SHA from URL, in detached HEAD mode.
 # An existing DIR is verified, never repaired: any mismatch fails closed.
 nd_ensure_checkout() {
-    local name=$1 url=$2 sha=$3 dir=$4 head origin
+    local name=$1 url=$2 sha=$3 dir=$4 head origin changes
     [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || nd_die "$name: invalid SHA '$sha'"
 
     if [ -e "$dir" ]; then
@@ -52,7 +52,12 @@ nd_ensure_checkout() {
         [ "$origin" = "$url" ] || nd_die "$name: origin is '${origin:-none}', expected '$url'"
         head=$(git -C "$dir" rev-parse --verify -q HEAD || true)
         [ "$head" = "$sha" ] || nd_die "$name: HEAD is '${head:-none}', expected $sha; remove $dir to re-fetch"
-        [ -z "$(git -C "$dir" status --porcelain --untracked-files=all)" ] \
+        if git -C "$dir" symbolic-ref -q HEAD >/dev/null; then
+            nd_die "$name: $dir HEAD is attached; expected detached HEAD"
+        fi
+        changes=$(git -C "$dir" status --porcelain --untracked-files=all --ignored) \
+            || nd_die "$name: cannot verify checkout cleanliness"
+        [ -z "$changes" ] \
             || nd_die "$name: $dir has local changes; the pinned checkout must stay pristine (patch a copy instead)"
         return 0
     fi

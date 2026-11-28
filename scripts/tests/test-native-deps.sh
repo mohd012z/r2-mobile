@@ -125,6 +125,16 @@ expect_fail "existing: untracked file rejected" nd_ensure_checkout radare2 "$R2_
 rm -f "$D/untracked.txt"
 expect_pass "existing: restored checkout accepted again" nd_ensure_checkout radare2 "$R2_URL" "$R2_OLD" "$D"
 
+# Ignored inputs and an attached HEAD must not pass the pristine checkout gate.
+printf 'ignored.txt\n' >> "$D/.git/info/exclude"
+echo stray > "$D/ignored.txt"
+expect_fail "existing: ignored file rejected" nd_ensure_checkout radare2 "$R2_URL" "$R2_OLD" "$D"
+rm -f "$D/ignored.txt"
+git -C "$D" checkout -qb attached
+expect_fail "existing: attached HEAD rejected" nd_ensure_checkout radare2 "$R2_URL" "$R2_OLD" "$D"
+git -C "$D" checkout -q --detach "$R2_OLD"
+expect_pass "existing: detached pristine checkout accepted" nd_ensure_checkout radare2 "$R2_URL" "$R2_OLD" "$D"
+
 mkdir -p "$T/co/notgit"
 expect_fail "existing: non-git directory rejected" nd_ensure_checkout radare2 "$R2_URL" "$R2_OLD" "$T/co/notgit"
 
