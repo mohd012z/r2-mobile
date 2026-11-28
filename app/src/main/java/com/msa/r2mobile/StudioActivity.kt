@@ -24,7 +24,7 @@ class StudioActivity : ComponentActivity() {
         WebViewCompat.addWebMessageListener(web, "MsaNative", setOf("https://studio.invalid")) { _, message, sourceOrigin, isMainFrame, reply ->
             if (!isMainFrame || sourceOrigin.scheme != "https" || sourceOrigin.host != "studio.invalid" || sourceOrigin.port !in listOf(-1,443) || !visible) return@addWebMessageListener
             val raw = message.data ?: return@addWebMessageListener
-            if (raw.length > 4096) { reply.postMessage("""{"error":"Request too large"}"""); return@addWebMessageListener }
+            if (raw.length > 4096) { reply.postMessage("""{"id":null,"error":"Request too large"}"""); return@addWebMessageListener }
             val generation = bridgeGeneration
             try {
                 memoryWorker.execute {
@@ -40,7 +40,7 @@ class StudioActivity : ComponentActivity() {
                                 } }
                             }
                             "activity.current" -> {
-                                require(!request.has("query") && !request.has("arguments"))
+                                require(!request.has("query") && (!request.has("arguments") || request.getJSONObject("arguments").length() == 0))
                                 JSONObject().put("activity","StudioActivity").put("scope","own-app").put("queued",memoryWorker.queue.size).put("activeWorkers",memoryWorker.activeCount)
                             }
                             "device.telemetry" -> {
