@@ -40,9 +40,13 @@ jobs:
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           test -n "$sdk" && test -d "$sdk"
           manager="$(command -v sdkmanager || true)"
-          if [ -z "$manager" ]; then
-            manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [ -z "$manager" ] || [ ! -x "$manager" ]; then
+            manager=""
+            for candidate in "$sdk"/cmdline-tools/latest/bin/sdkmanager "$sdk"/cmdline-tools/*/bin/sdkmanager; do
+              if [ -x "$candidate" ]; then manager="$candidate"; break; fi
+            done
           fi
+          if [ -z "$manager" ]; then echo "Android SDK command-line tools missing under $sdk" >&2; exit 1; fi
           test -x "$manager"
           echo "$(dirname "$manager")" >> "$GITHUB_PATH"
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
@@ -77,7 +81,7 @@ jobs:
         run: bash scripts/build-r2-android.sh
       - name: Build
         run: |
-          git rev-parse HEAD
+          git rev-parse HEAD | tee "$RUNNER_TEMP/source-sha.txt"
           gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Verify APK
         run: |
@@ -105,6 +109,8 @@ jobs:
           PY
           sha256sum "${RUNNER_TEMP}/libr2.so" >> "$apk.elf.txt"
           sha256sum "$apk" > "$apk.sha256"
+          cp "$RUNNER_TEMP/source-sha.txt" "$apk.source-sha.txt"
+          printf "%s\n" "$GITHUB_WORKFLOW_SHA" > "$apk.workflow-sha.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: r2-mobile-arm64-debug
