@@ -63,7 +63,9 @@ meson setup "$WORK/build" "$SRC" \
     --cross-file "$CROSS" \
     --prefix="$WORK/out" \
     --default-library=static \
-    -Dblob=false
+    -Dblob=false \
+    -Denable_r2r=false \
+    -Denable_tests=false
 ninja -C "$WORK/build"
 ninja -C "$WORK/build" install
 
