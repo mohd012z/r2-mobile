@@ -9,6 +9,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -17,9 +19,33 @@ jobs:
         with:
           gradle-version: '8.7'
           cache-disabled: true
+      - uses: android-actions/setup-android@v3
+      - name: Toolchain preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v java
+          command -v gradle
+          command -v sdkmanager
+          java -version
+          gradle --version
+          sdkmanager --version
+      - name: Install Android NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r26d
+          add-to-path: false
+      - name: Install native build tools
+        run: pip install meson ninja
+      - name: Build ARM64 Radare
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: bash scripts/build-r2-android.sh
       - name: Build
         run: |
-          sdkmanager 'platforms;android-34' 'build-tools;35.0.0'
+          git rev-parse HEAD
+          sdkmanager --install 'platforms;android-34' 'build-tools;35.0.0'
           gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Verify APK
         run: |
