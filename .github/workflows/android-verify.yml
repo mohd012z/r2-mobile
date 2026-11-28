@@ -88,7 +88,10 @@ jobs:
       - name: Build ARM64 Radare
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-        run: bash scripts/build-r2-android.sh
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/build-r2-android.sh 2>&1 | tee "$RUNNER_TEMP/native-build.log"
       - name: Build
         run: |
           git rev-parse HEAD
@@ -119,6 +122,7 @@ jobs:
           PY
           sha256sum "${RUNNER_TEMP}/libr2.so" >> "$apk.elf.txt"
           sha256sum "$apk" > "$apk.sha256"
+          cp build-r2/native-revisions.txt "$apk.native-revisions.txt"
           git rev-parse HEAD > "$apk.source-sha.txt"
           printf "%s\n" "$GITHUB_WORKFLOW_SHA" > "$apk.workflow-sha.txt"
       - uses: actions/upload-artifact@v4
@@ -134,6 +138,8 @@ jobs:
           name: arm64-failure-diagnostics
           path: |
             ${{ runner.temp }}/application-gate.log
+            ${{ runner.temp }}/native-build.log
+            build-r2/native-revisions.txt
             app/build/reports/tests/
             app/build/test-results/
             build-r2/build/meson-logs/
