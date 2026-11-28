@@ -20,7 +20,7 @@ jobs:
           echo "Workflow SHA: $GITHUB_WORKFLOW_SHA"
           echo "Source SHA: $(git rev-parse HEAD)"
           test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
-          if grep -q 'uses: android-actions/setup-android@' .github/workflows/android-verify.yml; then
+          if grep -Eq '^[[:space:]]*(-[[:space:]]*)?uses:[[:space:]]*android-actions/setup-android@' .github/workflows/android-verify.yml; then
             echo 'Obsolete SDK setup action detected' >&2
             exit 1
           fi
