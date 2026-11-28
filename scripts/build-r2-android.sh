@@ -4,7 +4,7 @@
 set -euo pipefail
 
 : "${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME to your NDK directory}"
-API=28
+API=26
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${WORK:-$HERE/build-r2}"
 TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -26,6 +26,7 @@ echo "radare2 commit: $(git -C "$SRC" rev-parse HEAD)"
 # radare2 runs "sdb" as a build-time code generator. The Android sdb cannot run on
 # the x86 build host, so build a host-native sdb from the same sources.
 SDB="$WORK/sdb"
+echo "sdb commit: $(git -C "$SDB" rev-parse HEAD)"
 SDB_SRCS="$(sed -n '/^libsdb_sources = \[/,/^]/p' "$SDB/meson.build" | grep -o "'src/[^']*'" | tr -d "'" | tr '\n' ' ')"
 (cd "$SDB" && cc -O2 -DHAVE_CONFIG=0 -I include -o "$WORK/bin/sdb-host" src/entry.c $SDB_SRCS -lpthread -lm)
 
@@ -47,6 +48,10 @@ system = 'android'
 cpu_family = 'aarch64'
 cpu = 'aarch64'
 endian = 'little'
+
+[built-in options]
+c_link_args = ['-Wl,-z,max-page-size=16384']
+cpp_link_args = ['-Wl,-z,max-page-size=16384']
 
 [properties]
 needs_exe_wrapper = true
