@@ -31,6 +31,18 @@ jobs:
           java -version
           gradle --version
           sdkmanager --version
+      - name: Install Android NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r26d
+          add-to-path: false
+      - name: Install native build tools
+        run: pip install meson ninja
+      - name: Build ARM64 Radare
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: bash scripts/build-r2-android.sh
       - name: Build
         run: |
           git rev-parse HEAD
