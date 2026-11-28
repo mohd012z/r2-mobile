@@ -19,7 +19,26 @@ jobs:
         with:
           gradle-version: '8.7'
           cache-disabled: true
-      - uses: android-actions/setup-android@v3
+      - name: Provision Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk" && test -d "$sdk"
+          manager="$(command -v sdkmanager || true)"
+          if [ -z "$manager" ]; then
+            manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          test -x "$manager"
+          echo "$(dirname "$manager")" >> "$GITHUB_PATH"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          "$manager" --version
+          "$manager" --sdk_root="$sdk" --licenses < <(yes)
+          "$manager" --sdk_root="$sdk" --install 'platform-tools' 'platforms;android-34' 'build-tools;35.0.0'
+          test -f "$sdk/platforms/android-34/android.jar"
+          test -x "$sdk/build-tools/35.0.0/apksigner"
+          test -x "$sdk/build-tools/35.0.0/zipalign"
       - name: Toolchain preflight
         shell: bash
         run: |
@@ -45,7 +64,6 @@ jobs:
       - name: Build
         run: |
           git rev-parse HEAD
-          sdkmanager --install 'platforms;android-34' 'build-tools;35.0.0'
           gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Verify APK
         run: |
