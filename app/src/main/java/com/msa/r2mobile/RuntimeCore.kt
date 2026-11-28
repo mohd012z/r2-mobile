@@ -29,6 +29,25 @@ class RuntimeCore(private val root: File) {
         val machine=b.getShort(18).toInt(); require(machine==183 || machine==62)
         val offset=b.getLong(40); val size=b.getShort(58).toInt() and 65535; val count=b.getShort(60).toInt() and 65535
         require(size==64 && count>0 && offset>=64 && offset<=bytes.size.toLong()-size.toLong()*count)
+        val namesIndex=b.getShort(62).toInt() and 65535
+        require(namesIndex==0 || namesIndex<count)
+        val namesBase=(offset+namesIndex.toLong()*size).toInt()
+        val namesOffset=if(namesIndex==0) 0L else b.getLong(namesBase+24)
+        val namesSize=if(namesIndex==0) 0L else b.getLong(namesBase+32)
+        if(namesIndex!=0) {
+            require(b.getInt(namesBase+4)==3 && namesOffset>=0 && namesSize>0 && namesOffset<=bytes.size.toLong() && namesSize<=bytes.size.toLong()-namesOffset)
+            require(bytes[namesOffset.toInt()]==0.toByte())
+        }
+        fun sectionName(index:Long):String {
+            if(namesIndex==0) return ""
+            require(index<namesSize)
+            val start=(namesOffset+index).toInt()
+            val limit=(namesOffset+namesSize).toInt()
+            var end=start
+            while(end<limit && end-start<=256 && bytes[end]!=0.toByte()) end++
+            require(end<limit && end-start<=256)
+            return String(bytes,start,end-start,Charsets.UTF_8)
+        }
         val details=mutableListOf<Map<String,Any>>()
         for(i in 0 until count){
             check(!Thread.currentThread().isInterrupted)
@@ -37,7 +56,8 @@ class RuntimeCore(private val root: File) {
             val pos=b.getLong(base+24); val len=b.getLong(base+32)
             require(pos>=0 && len>=0)
             if(type!=8) require(pos<=bytes.size.toLong() && len<=bytes.size.toLong()-pos)
-            if(i<256) details.add(mapOf("index" to i,"type" to (type.toLong() and 0xffffffffL),"offset" to pos,"size" to len,"fileBacked" to (type!=8)))
+            val name=sectionName(b.getInt(base).toLong() and 0xffffffffL)
+            if(i<256) details.add(mapOf("name" to name,"index" to i,"type" to (type.toLong() and 0xffffffffL),"offset" to pos,"size" to len,"fileBacked" to (type!=8)))
         }
         return mapOf("architecture" to if(machine==183) "AArch64" else "x86-64", "bytes" to bytes.size,"sections" to count,"sectionDetails" to details,"detailsTruncated" to (count>256),"scope" to "ELF header, table and file-backed section bounds", "sha256" to MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){ "%02x".format(it.toInt() and 255) })
     }
