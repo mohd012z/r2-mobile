@@ -16,7 +16,7 @@ import org.json.JSONArray
 /** Offline frontend preview. Native console remains a separate activity. */
 class StudioActivity : ComponentActivity() {
     private lateinit var web: WebView
-    private val memoryWorker = java.util.concurrent.ThreadPoolExecutor(1,1,0L,java.util.concurrent.TimeUnit.MILLISECONDS,java.util.concurrent.ArrayBlockingQueue<Runnable>(4))
+    private val memoryWorker = DeadlineWorker()
     private var bridgeGeneration = 0
     private val runtimeGateway by lazy { Gateway(RuntimeCore(filesDir)) }
     private fun installNativeBridge() {
@@ -27,7 +27,7 @@ class StudioActivity : ComponentActivity() {
             if (raw.length > 4096) { reply.postMessage("""{"id":null,"error":"Request too large"}"""); return@addWebMessageListener }
             val generation = bridgeGeneration
             try {
-                memoryWorker.execute {
+                memoryWorker.submit(5000) {
                     val result = try {
                         val request = JSONObject(raw)
                         require(request.keys().asSequence().all { it in setOf("id","tool","query","arguments") })
@@ -42,14 +42,14 @@ class StudioActivity : ComponentActivity() {
                             }
                             "activity.current" -> {
                                 require(!request.has("query") && (!request.has("arguments") || request.getJSONObject("arguments").length() == 0))
-                                JSONObject().put("activity","StudioActivity").put("scope","own-app").put("queued",memoryWorker.queue.size).put("activeWorkers",memoryWorker.activeCount)
+                                JSONObject().put("activity","StudioActivity").put("scope","own-app").put("scheduler","bounded deadline worker")
                             }
                             "device.telemetry" -> {
                                 require(!request.has("query") && (!request.has("arguments") || request.getJSONObject("arguments").length() == 0))
                                 val s = AndroidPerformanceProbe(applicationContext).sample(true)
                                 JSONObject().put("availableMiB",s.availableMiB).put("battery",s.battery ?: JSONObject.NULL).put("mode",PerformancePolicy.decide(s).mode)
                             }
-                            "native.capabilities", "artifact.inspect", "model.inspect", "codec.base64", "vector.compare", "auto.plan", "icon.generate", "toolchain.inspect", "metadata.inspect", "reverse.inspect" -> {
+                            "native.capabilities", "artifact.inspect", "model.inspect", "codec.base64", "vector.compare", "auto.plan", "icon.generate", "toolchain.inspect", "metadata.inspect", "reverse.inspect", "hermes.inspect" -> {
                                 require(!request.has("query"))
                                 val args = if (request.has("arguments")) request.getJSONObject("arguments") else JSONObject()
                                 val values = args.keys().asSequence().associateWith { args.get(it) as? String ?: error("Invalid argument") }
@@ -108,7 +108,7 @@ class StudioActivity : ComponentActivity() {
         visible = false
         statusGeneration++
         bridgeGeneration++
-        memoryWorker.queue.clear()
+        memoryWorker.cancelAll()
         statusTask?.cancel(true)
         statusTask = null
         super.onStop()
@@ -182,7 +182,7 @@ class StudioActivity : ComponentActivity() {
         }
     }
     override fun onDestroy() {
-        memoryWorker.shutdownNow()
+        memoryWorker.close()
         statusWorker.shutdownNow()
         chooser?.onReceiveValue(null)
         chooser = null
