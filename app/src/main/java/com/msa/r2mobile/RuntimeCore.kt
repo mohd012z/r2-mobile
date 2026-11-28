@@ -6,11 +6,12 @@ import java.security.MessageDigest
 
 class RuntimeCore(private val root: File) {
     private val gate = NativeGate(File(root,"models"))
-    val tools = setOf("native.capabilities", "model.inspect", "artifact.inspect", "codec.base64", "vector.compare", "auto.plan", "icon.generate", "toolchain.inspect")
+    val tools = setOf("native.capabilities", "model.inspect", "artifact.inspect", "codec.base64", "vector.compare", "auto.plan", "icon.generate", "toolchain.inspect", "metadata.inspect")
     fun dispatch(tool: String, args: Map<String,String>): Map<String,Any> {
         require(tool in tools)
         return when(tool) {
             "native.capabilities" -> { require(args.isEmpty()); mapOf("tools" to tools.sorted(), "compiler" to "disabled", "inference" to "unavailable") }
+            "metadata.inspect" -> { require(args.keys == setOf("hex")); MetadataInspector.inspect(args.getValue("hex")) }
             "model.inspect" -> { require(args.keys == setOf("name","sha256")); mapOf("bytes" to gate.inspectModel(args.getValue("name"),args.getValue("sha256")), "scope" to "header-and-hash-only") }
             "codec.base64" -> { require(args.keys == setOf("mode","input")); Intelligence.codec(args.getValue("mode"),args.getValue("input")) }
             "vector.compare" -> { require(args.keys == setOf("a","b")); mapOf("score" to Intelligence.similarity(args.getValue("a"),args.getValue("b"))) }
