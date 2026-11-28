@@ -100,12 +100,21 @@ jobs:
           set -euo pipefail
           bash scripts/tests/ndk-api-probe.sh 2>&1 | tee "$RUNNER_TEMP/ndk-api-probe.log"
       - name: Install native build tools
-        run: python3 -m pip install meson==1.12.1 ninja==1.13.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/native-tools"
+          "$RUNNER_TEMP/native-tools/bin/python" -m pip install meson==1.12.1 ninja==1.13.2
+          echo "$RUNNER_TEMP/native-tools/bin" >> "$GITHUB_PATH"
       - name: Verify native tool versions
         run: |
           set -euo pipefail
-          test "$(meson --version)" = 1.12.1
-          test "$(ninja --version)" = 1.13.2
+          toolbin="$RUNNER_TEMP/native-tools/bin"
+          test "$(command -v meson)" = "$toolbin/meson"
+          test "$(command -v ninja)" = "$toolbin/ninja"
+          "$toolbin/python" -c 'from importlib.metadata import version; assert version("meson") == "1.12.1"; assert version("ninja") == "1.13.2"'
+          meson --version
+          ninja --version
       - name: Build ARM64 Radare
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
