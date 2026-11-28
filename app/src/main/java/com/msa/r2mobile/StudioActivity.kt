@@ -18,6 +18,7 @@ class StudioActivity : ComponentActivity() {
     private lateinit var web: WebView
     private val memoryWorker = java.util.concurrent.ThreadPoolExecutor(1,1,0L,java.util.concurrent.TimeUnit.MILLISECONDS,java.util.concurrent.ArrayBlockingQueue<Runnable>(4))
     private var bridgeGeneration = 0
+    private val runtimeGateway by lazy { Gateway(RuntimeCore(filesDir)) }
     private fun installNativeBridge() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
         WebViewCompat.addWebMessageListener(web, "MsaNative", setOf("https://studio.invalid")) { _, message, sourceOrigin, isMainFrame, reply ->
@@ -29,10 +30,10 @@ class StudioActivity : ComponentActivity() {
                 memoryWorker.execute {
                     val result = try {
                         val request = JSONObject(raw)
-                        require(request.keys().asSequence().all { it in setOf("id","tool","query") })
-                        val id = request.getString("id")
-                        require(id.length in 1..80)
-                        val data: Any = when(request.getString("tool")) {
+                        require(request.keys().asSequence().all { it in setOf("id","tool","query","arguments") })
+                        val id = request.get("id") as? String ?: error("Invalid id")
+                        require(Regex("[A-Za-z0-9_-]{1,80}").matches(id))
+                        val data: Any = when(request.get("tool") as? String ?: error("Invalid tool")) {
                             "memory.search" -> MemoryStore(applicationContext).use { store ->
                                 JSONArray().apply { store.search(request.getString("query")).forEach { n ->
                                     put(JSONObject().put("id",n.id).put("title",n.title).put("note",n.note).put("revision",n.revision).put("evidence",n.evidence).put("created",n.created))
@@ -42,10 +43,18 @@ class StudioActivity : ComponentActivity() {
                                 val s = AndroidPerformanceProbe(applicationContext).sample(true)
                                 JSONObject().put("availableMiB",s.availableMiB).put("battery",s.battery ?: JSONObject.NULL).put("mode",PerformancePolicy.decide(s).mode)
                             }
+                            "native.capabilities", "artifact.inspect", "model.inspect" -> {
+                                require(!request.has("query"))
+                                val args = if (request.has("arguments")) request.getJSONObject("arguments") else JSONObject()
+                                val values = args.keys().asSequence().associateWith { args.get(it) as? String ?: error("Invalid argument") }
+                                val response = runtimeGateway.call(id, request.getString("tool"), values)
+                                require(response.error == null)
+                                JSONObject(response.result ?: emptyMap<String,Any>())
+                            }
                             else -> error("Unsupported tool")
                         }
                         JSONObject().put("id",id).put("result",data).toString()
-                    } catch(e: Exception) { JSONObject().put("error","Invalid request or native operation failed").toString() }
+                    } catch(e: Exception) { JSONObject().put("id", runCatching { (JSONObject(raw).opt("id") as? String)?.takeIf { Regex("[A-Za-z0-9_-]{1,80}").matches(it) } }.getOrNull() ?: JSONObject.NULL).put("error","Invalid request or native operation failed").toString() }
                     runOnUiThread { if (visible && generation == bridgeGeneration && !isDestroyed) reply.postMessage(result) }
                 }
             } catch(e: java.util.concurrent.RejectedExecutionException) { reply.postMessage("""{"error":"Native queue busy"}""") }
