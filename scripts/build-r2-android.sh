@@ -18,14 +18,21 @@ done
 [ -x "$CLANG" ] || { echo "NDK clang not found: $CLANG" >&2; exit 1; }
 
 mkdir -p "$WORK/bin"
-[ -d "$WORK/radare2" ] || git clone --depth 1 https://github.com/radareorg/radare2 "$WORK/radare2"
-[ -d "$WORK/sdb" ] || git clone --depth 1 https://github.com/radareorg/sdb "$WORK/sdb"
-SRC="$WORK/radare2"
+
+# Pinned, immutable dependency checkouts. Build-time patches go only into a fresh copy (SRC).
+# shellcheck source=scripts/lib/native-deps.sh
+. "$HERE/scripts/lib/native-deps.sh"
+nd_read_lock "$HERE/native-dependencies.lock"
+mkdir -p "$WORK/deps"
+nd_ensure_checkout radare2 https://github.com/radareorg/radare2 "$ND_RADARE2_SHA" "$WORK/deps/radare2"
+nd_ensure_checkout sdb https://github.com/radareorg/sdb "$ND_SDB_SHA" "$WORK/deps/sdb"
+SDB="$WORK/deps/sdb"
+SRC="$WORK/radare2-src"
+nd_copy_pristine "$WORK/deps/radare2" "$SRC"
 echo "radare2 commit: $(git -C "$SRC" rev-parse HEAD)"
 
 # radare2 runs "sdb" as a build-time code generator. The Android sdb cannot run on
 # the x86 build host, so build a host-native sdb from the same sources.
-SDB="$WORK/sdb"
 echo "sdb commit: $(git -C "$SDB" rev-parse HEAD)"
 printf "radare2=%s\nsdb=%s\n" "$(git -C "$SRC" rev-parse HEAD)" "$(git -C "$SDB" rev-parse HEAD)" > "$WORK/native-revisions.txt"
 SDB_SRCS="$(sed -n '/^libsdb_sources = \[/,/^]/p' "$SDB/meson.build" | grep -o "'src/[^']*'" | tr -d "'" | tr '\n' ' ')"
