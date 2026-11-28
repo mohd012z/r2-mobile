@@ -1,0 +1,4 @@
+# Pinned native dependency revisions used by scripts/build-r2-android.sh.
+# radare2 audited at 0b9e44e (V79-R13); sdb is a host-tested candidate until the full native build passes.
+radare2=0b9e44e3ef3231836771f74d073c676b812b5ff9
+sdb=8edd753d2e2be2f4f90f587f96f80ca90c8433ae
