@@ -34,6 +34,11 @@ jobs:
           grep -Fx 'lib/arm64-v8a/libr2.so' entries.txt
           grep -Fx 'assets/msa_re_studio_v51.html' entries.txt
           grep -Fx 'classes.dex' entries.txt
+          unzip -p "$apk" lib/arm64-v8a/libr2.so > "${RUNNER_TEMP}/libr2.so"
+          readelf -hW "${RUNNER_TEMP}/libr2.so" > "$apk.elf.txt"
+          readelf -lW "${RUNNER_TEMP}/libr2.so" >> "$apk.elf.txt"
+          grep -Eq 'Machine:.*AArch64' "$apk.elf.txt"
+          sha256sum "${RUNNER_TEMP}/libr2.so" >> "$apk.elf.txt"
           sha256sum "$apk" > "$apk.sha256"
       - uses: actions/upload-artifact@v4
         with:
