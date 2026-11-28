@@ -80,7 +80,9 @@ jobs:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: bash scripts/build-r2-android.sh
       - name: Build
+        shell: bash
         run: |
+          set -euo pipefail
           git rev-parse HEAD | tee "$RUNNER_TEMP/source-sha.txt"
           gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Verify APK
