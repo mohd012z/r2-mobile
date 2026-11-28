@@ -39,6 +39,10 @@ class StudioActivity : ComponentActivity() {
                                     put(JSONObject().put("id",n.id).put("title",n.title).put("note",n.note).put("revision",n.revision).put("evidence",n.evidence).put("created",n.created))
                                 } }
                             }
+                            "activity.current" -> {
+                                require(!request.has("query") && !request.has("arguments"))
+                                JSONObject().put("activity","StudioActivity").put("scope","own-app").put("queued",memoryWorker.queue.size).put("activeWorkers",memoryWorker.activeCount)
+                            }
                             "device.telemetry" -> {
                                 val s = AndroidPerformanceProbe(applicationContext).sample(true)
                                 JSONObject().put("availableMiB",s.availableMiB).put("battery",s.battery ?: JSONObject.NULL).put("mode",PerformancePolicy.decide(s).mode)
@@ -57,7 +61,10 @@ class StudioActivity : ComponentActivity() {
                     } catch(e: Exception) { JSONObject().put("id", runCatching { (JSONObject(raw).opt("id") as? String)?.takeIf { Regex("[A-Za-z0-9_-]{1,80}").matches(it) } }.getOrNull() ?: JSONObject.NULL).put("error","Invalid request or native operation failed").toString() }
                     runOnUiThread { if (visible && generation == bridgeGeneration && !isDestroyed) reply.postMessage(result) }
                 }
-            } catch(e: java.util.concurrent.RejectedExecutionException) { reply.postMessage("""{"error":"Native queue busy"}""") }
+             } catch(e: java.util.concurrent.RejectedExecutionException) {
+                val id = runCatching { (JSONObject(raw).opt("id") as? String)?.takeIf { Regex("[A-Za-z0-9_-]{1,80}").matches(it) } }.getOrNull()
+                reply.postMessage(JSONObject().put("id", id ?: JSONObject.NULL).put("error","Native queue busy").toString())
+            }
         }
     }
     private val statusWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
