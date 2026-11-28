@@ -20,10 +20,21 @@ jobs:
         with:
           gradle-version: '8.7'
           cache-disabled: true
+      - uses: android-actions/setup-android@v3
+      - name: Toolchain preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v java
+          command -v gradle
+          command -v sdkmanager
+          java -version
+          gradle --version
+          sdkmanager --version
       - name: Build
         run: |
           git rev-parse HEAD
-          sdkmanager 'platforms;android-34' 'build-tools;35.0.0'
+          sdkmanager --install 'platforms;android-34' 'build-tools;35.0.0'
           gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Verify APK
         run: |
