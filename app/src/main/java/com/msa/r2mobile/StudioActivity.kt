@@ -26,6 +26,16 @@ class StudioActivity : ComponentActivity() {
             val raw = message.data ?: return@addWebMessageListener
             if (raw.length > 4096) { reply.postMessage("""{"id":null,"error":"Request too large"}"""); return@addWebMessageListener }
             val generation = bridgeGeneration
+            val requestId = runCatching { (JSONObject(raw).opt("id") as? String)?.takeIf { Regex("[A-Za-z0-9_-]{1,80}").matches(it) } }.getOrNull()
+            val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            var terminal = false // accessed only on main looper
+            fun finish(payload: String) {
+                if (terminal) return
+                terminal = true
+                if (visible && generation == bridgeGeneration && !isDestroyed) reply.postMessage(payload)
+            }
+            val timeout = Runnable { finish(JSONObject().put("id", requestId ?: JSONObject.NULL).put("error", "Native deadline exceeded").toString()) }
+            handler.postDelayed(timeout, 5000L)
             try {
                 memoryWorker.submit(5000) {
                     val result = try {
@@ -61,11 +71,12 @@ class StudioActivity : ComponentActivity() {
                         }
                         JSONObject().put("id",id).put("result",data).toString()
                     } catch(e: Exception) { JSONObject().put("id", runCatching { (JSONObject(raw).opt("id") as? String)?.takeIf { Regex("[A-Za-z0-9_-]{1,80}").matches(it) } }.getOrNull() ?: JSONObject.NULL).put("error","Invalid request or native operation failed").toString() }
-                    runOnUiThread { if (visible && generation == bridgeGeneration && !isDestroyed) reply.postMessage(result) }
+                    runOnUiThread { handler.removeCallbacks(timeout); finish(result) }
                 }
              } catch(e: java.util.concurrent.RejectedExecutionException) {
                 val id = runCatching { (JSONObject(raw).opt("id") as? String)?.takeIf { Regex("[A-Za-z0-9_-]{1,80}").matches(it) } }.getOrNull()
-                reply.postMessage(JSONObject().put("id", id ?: JSONObject.NULL).put("error","Native queue busy").toString())
+                handler.removeCallbacks(timeout)
+                finish(JSONObject().put("id", id ?: JSONObject.NULL).put("error","Native queue busy").toString())
             }
         }
     }
