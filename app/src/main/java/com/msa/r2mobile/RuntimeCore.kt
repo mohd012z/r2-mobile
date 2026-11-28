@@ -6,7 +6,7 @@ import java.security.MessageDigest
 
 class RuntimeCore(private val root: File) {
     private val gate = NativeGate(File(root,"models"))
-    val tools = setOf("native.capabilities", "model.inspect", "artifact.inspect", "codec.base64", "vector.compare", "auto.plan", "icon.generate")
+    val tools = setOf("native.capabilities", "model.inspect", "artifact.inspect", "codec.base64", "vector.compare", "auto.plan", "icon.generate", "toolchain.inspect")
     fun dispatch(tool: String, args: Map<String,String>): Map<String,Any> {
         require(tool in tools)
         return when(tool) {
@@ -15,6 +15,7 @@ class RuntimeCore(private val root: File) {
             "codec.base64" -> { require(args.keys == setOf("mode","input")); Intelligence.codec(args.getValue("mode"),args.getValue("input")) }
             "vector.compare" -> { require(args.keys == setOf("a","b")); mapOf("score" to Intelligence.similarity(args.getValue("a"),args.getValue("b"))) }
             "auto.plan" -> { require(args.keys == setOf("goal")); Intelligence.plan(args.getValue("goal")) }
+            "toolchain.inspect" -> { require(args.isEmpty()); val roots = (System.getenv("PATH") ?: "").split(File.pathSeparator).filter { it.startsWith("/") }.distinct().take(128).map { File(it) }; mapOf("inventory" to ToolchainInventory.inspect(roots), "scope" to "PATH presence only") }
             "icon.generate" -> { require(args.keys == setOf("name","color")); Graphics.icon(args.getValue("name"),args.getValue("color")) }
             else -> { require(args.keys == setOf("name")); gate.exclusive { inspectArtifact(args.getValue("name")) } }
         }
