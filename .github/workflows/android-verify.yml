@@ -77,6 +77,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/tests/test-native-deps.sh 2>&1 | tee "$RUNNER_TEMP/native-deps-tests.log"
+          bash scripts/tests/mutation-native-deps.sh 2>&1 | tee "$RUNNER_TEMP/native-deps-mutation.log"
       - name: Application regression gate
         shell: bash
         run: |
@@ -150,6 +151,7 @@ jobs:
           name: arm64-failure-diagnostics
           path: |
             ${{ runner.temp }}/native-deps-tests.log
+            ${{ runner.temp }}/native-deps-mutation.log
             ${{ runner.temp }}/ndk-api-probe.log
             ${{ runner.temp }}/application-gate.log
             ${{ runner.temp }}/native-build.log
