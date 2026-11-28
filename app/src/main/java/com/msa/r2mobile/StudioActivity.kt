@@ -12,6 +12,47 @@ import androidx.activity.ComponentActivity
 /** Offline frontend preview. Native console remains a separate activity. */
 class StudioActivity : ComponentActivity() {
     private lateinit var web: WebView
+    private val statusWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var statusTask: java.util.concurrent.Future<*>? = null
+    private var statusGeneration = 0
+    private var visible = false
+    private lateinit var statusButton: Button
+
+    private fun inspectCapabilities() {
+        if (!visible || statusTask?.isDone == false) return
+        val generation = ++statusGeneration
+        statusButton.isEnabled = false
+        statusTask = statusWorker.submit {
+            val report = try {
+                val sample = AndroidPerformanceProbe(applicationContext).sample(true)
+                val plan = PerformancePolicy.decide(sample)
+                val engine = java.io.File(applicationInfo.nativeLibraryDir, "libr2.so")
+                "RAM available: ${sample.availableMiB} MiB\nBattery: ${sample.battery ?: "unknown"}\nThermal: ${sample.thermal ?: "unknown"}\nPolicy: ${plan.mode}\nHeavy work recommended: ${plan.allowHeavy}\nR2 executable present: ${engine.isFile && engine.canExecute()}\nEngine execution not tested.\nNative MCP transport: not connected."
+            } catch (e: Exception) {
+                "Capability probe failed: ${e.javaClass.simpleName}"
+            }
+            runOnUiThread {
+                if (visible && generation == statusGeneration && !isFinishing && !isDestroyed) {
+                    statusButton.isEnabled = true
+                    android.app.AlertDialog.Builder(this).setTitle("Native capability probe")
+                        .setMessage(report).setPositiveButton("OK", null).show()
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        statusButton.isEnabled = true
+    }
+
+    override fun onStop() {
+        visible = false
+        statusGeneration++
+        statusTask?.cancel(true)
+        super.onStop()
+    }
     private var chooser: ValueCallback<Array<Uri>>? = null
     private val origin = "https://studio.invalid/"
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -21,6 +62,11 @@ class StudioActivity : ComponentActivity() {
             text = "Native R2 console"
             setOnClickListener { startActivity(Intent(this@StudioActivity, MainActivity::class.java)) }
         })
+        statusButton = Button(this).apply {
+            text = "Native capability check"
+            setOnClickListener { inspectCapabilities() }
+        }
+        root.addView(statusButton)
         web = WebView(this)
         web.settings.apply {
             javaScriptEnabled = true
@@ -74,6 +120,7 @@ class StudioActivity : ComponentActivity() {
         }
     }
     override fun onDestroy() {
+        statusWorker.shutdownNow()
         chooser?.onReceiveValue(null)
         chooser = null
         web.stopLoading()
