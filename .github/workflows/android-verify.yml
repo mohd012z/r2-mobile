@@ -72,6 +72,11 @@ jobs:
           java -version
           gradle --version
           sdkmanager --version
+      - name: Native dependency regression suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/tests/test-native-deps.sh 2>&1 | tee "$RUNNER_TEMP/native-deps-tests.log"
       - name: Application regression gate
         shell: bash
         run: |
@@ -83,6 +88,13 @@ jobs:
         with:
           ndk-version: r26d
           add-to-path: false
+      - name: NDK API 26 spawn.h probe
+        shell: bash
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          bash scripts/tests/ndk-api-probe.sh 2>&1 | tee "$RUNNER_TEMP/ndk-api-probe.log"
       - name: Install native build tools
         run: pip install meson==1.5.2 ninja==1.11.1.1
       - name: Build ARM64 Radare
@@ -137,6 +149,8 @@ jobs:
         with:
           name: arm64-failure-diagnostics
           path: |
+            ${{ runner.temp }}/native-deps-tests.log
+            ${{ runner.temp }}/ndk-api-probe.log
             ${{ runner.temp }}/application-gate.log
             ${{ runner.temp }}/native-build.log
             build-r2/native-revisions.txt
