@@ -95,7 +95,8 @@ class StudioActivity : ComponentActivity() {
                 val sample = AndroidPerformanceProbe(applicationContext).sample(true)
                 val plan = PerformancePolicy.decide(sample)
                 val engine = java.io.File(applicationInfo.nativeLibraryDir, "libr2.so")
-                "RAM available: ${sample.availableMiB} MiB\nBattery: ${sample.battery ?: "unknown"}\nThermal: ${sample.thermal ?: "unknown"}\nPolicy: ${plan.mode}\nHeavy work recommended: ${plan.allowHeavy}\nR2 executable present: ${engine.isFile && engine.canExecute()}\nEngine execution not tested.\nNative MCP transport: not connected."
+                val engineVersion = runCatching { RadareProbe.version(engine, cacheDir) }.getOrElse { "Unavailable: " + it.javaClass.simpleName }
+                "RAM available: ${sample.availableMiB} MiB\nBattery: ${sample.battery ?: "unknown"}\nThermal: ${sample.thermal ?: "unknown"}\nPolicy: ${plan.mode}\nHeavy work recommended: ${plan.allowHeavy}\nR2 executable present: ${engine.isFile && engine.canExecute()}\nEngine version probe: $engineVersion\nNative MCP transport: not connected."
             } catch (e: Exception) {
                 "Capability probe failed: ${e.javaClass.simpleName}"
             }
