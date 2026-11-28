@@ -8,10 +8,49 @@ import android.webkit.*
 import android.widget.Button
 import android.widget.LinearLayout
 import androidx.activity.ComponentActivity
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+import org.json.JSONArray
 
 /** Offline frontend preview. Native console remains a separate activity. */
 class StudioActivity : ComponentActivity() {
     private lateinit var web: WebView
+    private val memoryWorker = java.util.concurrent.ThreadPoolExecutor(1,1,0L,java.util.concurrent.TimeUnit.MILLISECONDS,java.util.concurrent.ArrayBlockingQueue<Runnable>(4))
+    private var bridgeGeneration = 0
+    private fun installNativeBridge() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+        WebViewCompat.addWebMessageListener(web, "MsaNative", setOf("https://studio.invalid")) { _, message, sourceOrigin, isMainFrame, reply ->
+            if (!isMainFrame || sourceOrigin.scheme != "https" || sourceOrigin.host != "studio.invalid" || sourceOrigin.port !in listOf(-1,443) || !visible) return@addWebMessageListener
+            val raw = message.data ?: return@addWebMessageListener
+            if (raw.length > 4096) { reply.postMessage("""{"error":"Request too large"}"""); return@addWebMessageListener }
+            val generation = bridgeGeneration
+            try {
+                memoryWorker.execute {
+                    val result = try {
+                        val request = JSONObject(raw)
+                        require(request.keys().asSequence().all { it in setOf("id","tool","query") })
+                        val id = request.getString("id")
+                        require(id.length in 1..80)
+                        val data: Any = when(request.getString("tool")) {
+                            "memory.search" -> MemoryStore(applicationContext).use { store ->
+                                JSONArray().apply { store.search(request.getString("query")).forEach { n ->
+                                    put(JSONObject().put("id",n.id).put("title",n.title).put("note",n.note).put("revision",n.revision).put("evidence",n.evidence).put("created",n.created))
+                                } }
+                            }
+                            "device.telemetry" -> {
+                                val s = AndroidPerformanceProbe(applicationContext).sample(true)
+                                JSONObject().put("availableMiB",s.availableMiB).put("battery",s.battery ?: JSONObject.NULL).put("mode",PerformancePolicy.decide(s).mode)
+                            }
+                            else -> error("Unsupported tool")
+                        }
+                        JSONObject().put("id",id).put("result",data).toString()
+                    } catch(e: Exception) { JSONObject().put("error","Invalid request or native operation failed").toString() }
+                    runOnUiThread { if (visible && generation == bridgeGeneration && !isDestroyed) reply.postMessage(result) }
+                }
+            } catch(e: java.util.concurrent.RejectedExecutionException) { reply.postMessage("""{"error":"Native queue busy"}""") }
+        }
+    }
     private val statusWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var statusTask: java.util.concurrent.Future<*>? = null
     private var statusGeneration = 0
@@ -50,6 +89,8 @@ class StudioActivity : ComponentActivity() {
     override fun onStop() {
         visible = false
         statusGeneration++
+        bridgeGeneration++
+        memoryWorker.queue.clear()
         statusTask?.cancel(true)
         statusTask = null
         super.onStop()
@@ -83,7 +124,7 @@ class StudioActivity : ComponentActivity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
                 if (request.url.toString() == origin && request.method == "GET") {
-                    return WebResourceResponse("text/html", "UTF-8", assets.open("msa_re_studio_v42.html"))
+                    return WebResourceResponse("text/html", "UTF-8", assets.open("msa_re_studio_v44.html"))
                 }
                 return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
             }
@@ -108,6 +149,7 @@ class StudioActivity : ComponentActivity() {
         }
         root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        installNativeBridge()
         web.loadUrl(origin)
     }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -117,11 +159,12 @@ class StudioActivity : ComponentActivity() {
                 data?.clipData?.let { clip -> Array(clip.itemCount) { clip.getItemAt(it).uri } }
                     ?: data?.data?.let { arrayOf(it) }
             } else null
-            chooser?.onReceiveValue(uris?.filter { it.scheme == "content" }?.toTypedArray())
+            chooser?.onReceiveValue(uris?.filter { it.scheme == "content" }?.take(200)?.toTypedArray()?.takeIf { it.isNotEmpty() })
             chooser = null
         }
     }
     override fun onDestroy() {
+        memoryWorker.shutdownNow()
         statusWorker.shutdownNow()
         chooser?.onReceiveValue(null)
         chooser = null
