@@ -1,5 +1,5 @@
 name: MSA Native APK isolated runner
-run-name: MSA Native ARM64 - abd0f11
+run-name: MSA Native ARM64 - a6b6ba9
 on:
   push:
     branches:
@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: mohd012z/msa-agent
-          ref: 'abd0f114f33be0b0bbfbc6e31e69111e451a970d'
+          ref: 'a6b6ba9816587cd2d9c2e6648fa8cd2cd58a3c1d'
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -32,7 +32,7 @@ jobs:
       - name: Verify source and workflow revision
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "abd0f114f33be0b0bbfbc6e31e69111e451a970d"
+          test "$(git rev-parse HEAD)" = "a6b6ba9816587cd2d9c2e6648fa8cd2cd58a3c1d"
           printf 'source=%s\nworkflow=%s\nrunner_commit=%s\n' "$(git rev-parse HEAD)" "$GITHUB_WORKFLOW_SHA" "$GITHUB_SHA" | tee /tmp/msa-build-revisions.txt
       - name: Provision and probe Android ARM64 toolchain
         run: |
