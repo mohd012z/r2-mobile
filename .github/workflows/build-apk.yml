@@ -1,83 +1,101 @@
-name: Build APK
-
+name: MSA Native APK isolated runner
+run-name: MSA Native ARM64 - abd0f11
 on:
   push:
+    branches:
+      - 'staging/msa-native-apk-runner-20261212'
   workflow_dispatch:
-
 permissions:
-  contents: write
-
+  contents: read
 jobs:
-  build:
+  android:
+    if: github.repository == 'mohd012z/r2-mobile' && github.ref == 'refs/heads/staging/msa-native-apk-runner-20261212'
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # Cancel superseded staging builds; no deployment.
+    concurrency:
+      group: msa-android-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          repository: mohd012z/msa-agent
+          ref: 'abd0f114f33be0b0bbfbc6e31e69111e451a970d'
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Install Android SDK packages
-        run: |
-          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          SDKMANAGER="$(find "$SDK/cmdline-tools" -path '*/bin/sdkmanager' -type f | head -1)"
-          echo "sdkmanager: $SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses > /dev/null
-          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
-
-      - name: Install Android NDK
-        id: ndk
-        uses: nttld/setup-ndk@v1
-        with:
-          ndk-version: r26d
-          add-to-path: false
-
-      - name: Install meson and ninja
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/native-tools"
-          "$RUNNER_TEMP/native-tools/bin/python" -m pip install meson==1.12.1 ninja==1.13.2
-          echo "$RUNNER_TEMP/native-tools/bin" >> "$GITHUB_PATH"
-
-      - name: Verify native tool versions
-        run: |
-          set -euo pipefail
-          toolbin="$RUNNER_TEMP/native-tools/bin"
-          test "$(command -v meson)" = "$toolbin/meson"
-          test "$(command -v ninja)" = "$toolbin/ninja"
-          "$toolbin/python" -c 'from importlib.metadata import version; assert version("meson") == "1.12.1"; assert version("ninja") == "1.13.2"'
-          meson --version
-          ninja --version
-
-      - name: Build radare2 for arm64 and package libr2.so
-        env:
-          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-        run: bash scripts/build-r2-android.sh
-
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
-
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
-
-      - name: Upload APK
+          gradle-version: '8.13'
+      - name: Verify source and workflow revision
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "abd0f114f33be0b0bbfbc6e31e69111e451a970d"
+          printf 'source=%s\nworkflow=%s\nrunner_commit=%s\n' "$(git rev-parse HEAD)" "$GITHUB_WORKFLOW_SHA" "$GITHUB_SHA" | tee /tmp/msa-build-revisions.txt
+      - name: Provision and probe Android ARM64 toolchain
+        run: |
+          set -euo pipefail
+          bash mobile/android/scripts/sdk-preflight.sh --install 2>&1 | tee /tmp/msa-sdk-provision.log
+      - name: Provision pinned inference source
+        run: |
+          set -euo pipefail
+          mkdir -p mobile/android/third_party/llama.cpp
+          git -C mobile/android/third_party/llama.cpp init
+          git -C mobile/android/third_party/llama.cpp fetch --depth=1 https://github.com/ggml-org/llama.cpp.git a48159cd9903ccaaa585f393ec086a0a921d89b5
+          git -C mobile/android/third_party/llama.cpp checkout --detach FETCH_HEAD
+          test "$(git -C mobile/android/third_party/llama.cpp rev-parse HEAD)" = a48159cd9903ccaaa585f393ec086a0a921d89b5
+      - name: JVM and C++ policy tests
+        working-directory: mobile/android
+        run: |
+          bash tests/run-host-tests.sh
+          python3 -m unittest discover -s tests -p test_verify_native_apk.py -v
+      - name: Build standalone MSA APK
+        working-directory: mobile/android
+        env:
+          KLEIDI: 'false'
+        run: |
+          set -euo pipefail
+          flag=OFF
+          if [ "$KLEIDI" = true ]; then flag=ON; fi
+          gradle :app:assembleDebug --no-daemon --stacktrace -PmsaKleidiAI="$flag" 2>&1 | tee /tmp/msa-gradle-build.log
+      - name: Verify identity, native library, signature and permissions
+        run: |
+          set -euo pipefail
+          apk=mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          test -f "$apk"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt2" dump badging "$apk" > /tmp/msa-badging.txt
+          grep -F "package: name='com.ifxhelper.msa'" /tmp/msa-badging.txt
+          "$tools/aapt2" dump permissions "$apk" > /tmp/msa-permissions.txt
+          if grep -F 'android.permission.INTERNET' /tmp/msa-permissions.txt; then exit 1; fi
+          unzip -Z1 "$apk" > /tmp/msa-files.txt
+          grep -Fx 'lib/arm64-v8a/libmsa_native.so' /tmp/msa-files.txt
+          grep -Fx 'assets/MSA_REA_POLICY.md' /tmp/msa-files.txt
+          python3 mobile/android/tests/verify_native_apk.py "$apk"
+          mkdir -p /tmp/msa-artifact
+          cp "$apk" /tmp/msa-artifact/MSA-arm64-staging.apk
+          cp /tmp/msa-badging.txt /tmp/msa-permissions.txt /tmp/msa-build-revisions.txt /tmp/msa-artifact/
+          git -C mobile/android/third_party/llama.cpp rev-parse HEAD > /tmp/msa-artifact/llama-revision.txt
+          (cd /tmp/msa-artifact && sha256sum MSA-arm64-staging.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msa-android-arm64-staging
+          path: /tmp/msa-artifact/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Retain failed build diagnostics
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: r2-mobile-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Publish installable APK to the latest release
-        # Manual only: run the workflow with 'Run workflow' to publish the installable APK.
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cp app/build/outputs/apk/debug/app-debug.apk r2-mobile.apk
-          gh release delete latest-apk --yes --cleanup-tag || true
-          gh release create latest-apk r2-mobile.apk \
-            --target "$GITHUB_SHA" \
-            --title "R2 Mobile latest build" \
-            --notes "Built from commit $GITHUB_SHA. Download r2-mobile.apk and install it directly, no unzip needed."
+          name: msa-build-failure-log
+          path: |
+            /tmp/msa-gradle-build.log
+            /tmp/msa-sdk-provision.log
+            /tmp/msa-build-revisions.txt
+            mobile/android/app/.cxx/**/CMakeFiles/CMakeConfigureLog.yaml
+          if-no-files-found: warn
+          retention-days: 7
